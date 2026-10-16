@@ -1,0 +1,8 @@
+# LeakSanitizer suppressions for third-party libraries that are not built with
+# sanitizers and keep process-lifetime allocations (protobuf descriptors,
+# gz-transport / ZeroMQ singletons, OpenCV caches). Leaks in our own code are
+# still reported.
+leak:libprotobuf
+leak:libgz-
+leak:libzmq
+leak:libopencv_

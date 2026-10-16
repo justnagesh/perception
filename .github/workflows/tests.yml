@@ -21,7 +21,13 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Run tests
-        run: pytest -v --junitxml=reports/pytest-${{ matrix.python }}.xml
+        # Runtime checks: dev mode (-X dev) enables extra runtime debug checks
+        # (ResourceWarning, debug memory allocator hooks, faulthandler), -W error
+        # fails on any warning, tests/conftest.py makes NumPy float errors raise,
+        # and faulthandler dumps every thread's stack if a test hangs.
+        run: |
+          python -X dev -W error -m pytest -v -o faulthandler_timeout=300 \
+            --junitxml=reports/pytest-${{ matrix.python }}.xml
       - name: Test summary
         if: always()
         run: python .github/scripts/junit_summary.py "Python ${{ matrix.python }}" reports/pytest-${{ matrix.python }}.xml >> "$GITHUB_STEP_SUMMARY"
@@ -29,6 +35,173 @@ jobs:
         if: always()
         with:
           name: test-report-py${{ matrix.python }}
+          path: reports/
+
+  cpp:
+    # Builds the C++ core, its tests and the Gazebo wrapper, then runs the
+    # wrapper end to end against a headless Gazebo server.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenCV and Gazebo Harmonic
+        run: |
+          sudo curl -fsSL https://packages.osrfoundation.org/gazebo.gpg \
+            -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
+            | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
+          sudo apt-get update
+          sudo apt-get install -y libopencv-dev gz-harmonic libegl-mesa0 libgl1-mesa-dri
+      - name: Build
+        run: |
+          cmake -S cpp -B cpp/build -DSLAM_BUILD_GAZEBO=ON
+          cmake --build cpp/build -j"$(nproc)"
+      - name: Unit tests
+        run: |
+          mkdir -p reports
+          cpp/build/slam_tests --gtest_output=xml:reports/cpp-tests.xml
+      - name: Test summary
+        if: always()
+        run: python3 .github/scripts/junit_summary.py "C++ core" reports/cpp-tests.xml >> "$GITHUB_STEP_SUMMARY"
+      - name: Gazebo end-to-end
+        run: |
+          set -o pipefail
+          cpp/build/gz_slam --headless --duration 120 --output reports/gz_cpp 2>&1 | tee reports/gz_cpp.log
+          grep -q "^ATE" reports/gz_cpp.log
+      - name: Gazebo report
+        if: always()
+        run: |
+          printf '### C++ Gazebo end-to-end\n\n```\n%s\n```\n' "$(tail -n 8 reports/gz_cpp.log 2>/dev/null)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpp-report
+          path: reports/
+
+  cpp-sanitizers:
+    # Runtime checks for the C++ code: the unit tests and the Gazebo end-to-end
+    # run built with AddressSanitizer (out-of-bounds, use-after-free, leaks),
+    # UndefinedBehaviorSanitizer (overflow, bad shifts/casts, null deref) and
+    # libstdc++ assertions. The first report aborts the run and fails the job.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      ASAN_OPTIONS: halt_on_error=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1:detect_leaks=1
+      LSAN_OPTIONS: suppressions=${{ github.workspace }}/cpp/lsan.supp:print_suppressions=0
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenCV and Gazebo Harmonic
+        run: |
+          sudo curl -fsSL https://packages.osrfoundation.org/gazebo.gpg \
+            -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
+            | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
+          sudo apt-get update
+          sudo apt-get install -y libopencv-dev gz-harmonic libegl-mesa0 libgl1-mesa-dri gdb
+      - name: Build with ASan + UBSan
+        run: |
+          cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DSLAM_SANITIZE=address,undefined -DSLAM_BUILD_GAZEBO=ON
+          cmake --build cpp/build -j"$(nproc)"
+      - name: Unit tests
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          cpp/build/slam_tests --gtest_output=xml:reports/cpp-tests-asan.xml 2>&1 | tee reports/slam_tests.log
+      - name: Test summary
+        if: always()
+        run: python3 .github/scripts/junit_summary.py "C++ core (ASan + UBSan)" reports/cpp-tests-asan.xml >> "$GITHUB_STEP_SUMMARY"
+      - name: Gazebo end-to-end
+        timeout-minutes: 12
+        # A watchdog dumps every thread's backtrace and fails the step if the
+        # run is still going well past --duration, instead of hanging the job.
+        run: |
+          # stdbuf line-buffers output via LD_PRELOAD, so ASan must not insist on loading first.
+          ASAN_OPTIONS="$ASAN_OPTIONS:verify_asan_link_order=0" stdbuf -oL -eL cpp/build/gz_slam --headless --duration 120 --output reports/gz_cpp \
+            > reports/gz_cpp.log 2>&1 &
+          pid=$!
+          tail -f reports/gz_cpp.log --pid "$pid" &
+          for _ in $(seq 1 360); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "::error::gz_slam still running after 360 s; thread backtraces:"
+            sudo gdb -p "$pid" -batch -ex "thread apply all bt" 2>&1 | tee reports/gz_cpp_hang.log
+            ps -ef --forest | tee -a reports/gz_cpp_hang.log
+            kill -9 "$pid"; pkill -9 -f "gz sim" || true
+            exit 1
+          fi
+          wait "$pid"
+          grep -q "^ATE" reports/gz_cpp.log
+      - name: Sanitizer report
+        if: always()
+        run: |
+          if grep -hE "ERROR: (Address|Leak)Sanitizer|runtime error:" reports/*.log > reports/sanitizer.log 2>/dev/null; then
+            printf '### ❌ C++ sanitizers\n\n```\n%s\n```\n' "$(head -n 40 reports/sanitizer.log)" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${{ job.status }}" = "success" ]; then
+            echo "### ✅ C++ sanitizers: no ASan / UBSan / LSan reports" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpp-sanitizers-report
+          path: reports/
+
+  cpp-misra:
+    # MISRA-aligned static analysis of the C++ core and Gazebo wrapper: strict
+    # GCC warnings, clang-tidy (cpp/.clang-tidy) and cppcheck. Any finding fails
+    # the job. Open-source tools cover a MISRA-aligned subset of the rules; this
+    # is not a certified MISRA C++ compliance check.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install analyzers, OpenCV and Gazebo headers
+        run: |
+          sudo curl -fsSL https://packages.osrfoundation.org/gazebo.gpg \
+            -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
+            | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
+          sudo apt-get update
+          sudo apt-get install -y clang-tidy-18 cppcheck libopencv-dev \
+            libgz-transport13-dev libgz-msgs10-dev
+          clang-tidy-18 --version | head -2
+          cppcheck --version
+      - name: Configure
+        id: configure
+        run: cmake -S cpp -B cpp/build -DSLAM_STRICT_WARNINGS=ON -DSLAM_BUILD_GAZEBO=ON -DSLAM_BUILD_TESTS=OFF
+      - name: Strict compiler warnings
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          cmake --build cpp/build -j"$(nproc)" -- -k 2>&1 | tee reports/compiler.log
+      - name: clang-tidy
+        if: always() && steps.configure.outcome == 'success'
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          run-clang-tidy-18 -clang-tidy-binary clang-tidy-18 -p cpp/build -quiet \
+            "cpp/(core|gazebo)/" 2>&1 | tee reports/clang-tidy.log
+      - name: cppcheck
+        if: always() && steps.configure.outcome == 'success'
+        # useStlAlgorithm is a style preference (raw loop vs std::transform), not a MISRA rule.
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          cppcheck --enable=warning,style,performance,portability --std=c++17 --language=c++ \
+            -I cpp/core/include -I cpp/gazebo \
+            --suppress=missingIncludeSystem --suppress=useStlAlgorithm --inline-suppr \
+            --template='{file}:{line}:{column}: {severity}: {message} [{id}]' \
+            --error-exitcode=1 --quiet cpp/core cpp/gazebo 2>&1 | tee reports/cppcheck.log
+      - name: Report
+        if: always()
+        run: |
+          python3 .github/scripts/misra_summary.py \
+            "Compiler=reports/compiler.log" "clang-tidy=reports/clang-tidy.log" "cppcheck=reports/cppcheck.log" \
+            >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpp-misra-report
           path: reports/
 
   sim-smoke:
@@ -44,14 +217,21 @@ jobs:
         run: |
           docker run --rm perception-sim bash -c \
             "source /opt/ros/jazzy/setup.bash && python3 -m pytest -q && python3 -c 'import slam.ros_node'"
-      - name: Launch sim headless
-        run: docker run -d --name sim perception-sim
+      - name: Launch sim headless (RViz on a virtual display)
+        run: |
+          docker run -d --name sim -e DISPLAY=:99 -e LIBGL_ALWAYS_SOFTWARE=1 perception-sim bash -c \
+            "Xvfb :99 -screen 0 1600x900x24 -ac & source /opt/ros/jazzy/setup.bash && ros2 launch sim/launch/sim.launch.py headless:=true rviz:=true"
       - name: Smoke test
         run: |
           mkdir -p reports
           set -o pipefail
           docker exec sim bash -c "source /opt/ros/jazzy/setup.bash && python3 sim/smoke_test.py --duration 90" \
             | tee reports/sim-smoke.md
+      - name: RViz screenshot
+        if: always()
+        run: |
+          docker exec sim import -window root -display :99 /tmp/rviz.png
+          docker cp sim:/tmp/rviz.png reports/rviz.png
       - name: Report
         if: always()
         run: |

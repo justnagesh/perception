@@ -2,6 +2,7 @@
 
     ros2 launch sim/launch/sim.launch.py              # with Gazebo GUI
     ros2 launch sim/launch/sim.launch.py headless:=true
+    ros2 launch sim/launch/sim.launch.py rviz:=false  # no RViz (default: on unless headless)
     ros2 launch sim/launch/sim.launch.py turtlebot3:=false
 """
 
@@ -18,13 +19,14 @@ from launch.actions import (
 )
 from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SIM_DIR.parent
 WORLD = str(SIM_DIR / "worlds" / "slam_world.sdf")
+RVIZ_CONFIG = str(SIM_DIR / "rviz" / "slam.rviz")
 
 sys.path.insert(0, str(SIM_DIR))
 import turtlebot3 as tb3  # noqa: E402
@@ -95,6 +97,7 @@ def turtlebot3_actions(context):
 def generate_launch_description() -> LaunchDescription:
     headless = LaunchConfiguration("headless")
     drive = LaunchConfiguration("drive")
+    rviz = LaunchConfiguration("rviz")
     use_sim_time = {"use_sim_time": True}
 
     return LaunchDescription(
@@ -102,6 +105,11 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("headless", default_value="false"),
             DeclareLaunchArgument("drive", default_value="true", description="auto-drive the robots"),
             DeclareLaunchArgument("turtlebot3", default_value="true", description="spawn a TurtleBot3 Burger"),
+            DeclareLaunchArgument(
+                "rviz",
+                default_value=PythonExpression(["'", headless, "' != 'true'"]),
+                description="open RViz with sim/rviz/slam.rviz (default: not headless)",
+            ),
             # Before gz_sim so GZ_SIM_RESOURCE_PATH is set when Gazebo starts.
             OpaqueFunction(function=turtlebot3_actions),
             gz_sim(f"-r {WORLD}", UnlessCondition(headless)),
@@ -135,6 +143,13 @@ def generate_launch_description() -> LaunchDescription:
                 cmd=["python3", "-m", "slam.ros_node", "--ros-args", "-p", "use_sim_time:=true"],
                 cwd=str(REPO_ROOT),
                 output="screen",
+            ),
+            Node(
+                package="rviz2",
+                executable="rviz2",
+                arguments=["-d", RVIZ_CONFIG],
+                parameters=[use_sim_time],
+                condition=IfCondition(rviz),
             ),
         ]
     )
