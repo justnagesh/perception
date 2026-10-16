@@ -58,6 +58,47 @@ This is monocular visual odometry with keyframe mapping: each keyframe step
 has unit-length translation, so the trajectory is correct only up to scale.
 There is no loop closure or bundle adjustment yet.
 
+## Gazebo simulation (ROS 2)
+
+The `sim/` layer runs the SLAM pipeline on a live camera stream from Gazebo.
+Gazebo sensor data is bridged onto ROS 2 topics and consumed by
+`slam/ros_node.py`:
+
+```
+Gazebo (slam_world.sdf)            ros_gz_bridge               ROS 2
+  camera_rig  --camera-->  /camera/image_raw, /camera/camera_info  --> slam node
+              --imu----->  /imu                                       |
+              <-cmd_vel--  /cmd_vel  <-- sim/drive.py (circle)        v
+                                                 /slam/pose, /slam/path, /slam/map_points
+```
+
+Requires ROS 2 Jazzy and Gazebo Harmonic (`ros-jazzy-ros-gz`). From the repo root:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+ros2 launch sim/launch/sim.launch.py               # with Gazebo GUI
+ros2 launch sim/launch/sim.launch.py headless:=true
+ros2 launch sim/launch/sim.launch.py drive:=false  # drive the rig yourself on /cmd_vel
+```
+
+On macOS, use the Docker image (headless):
+
+```bash
+docker build -f Dockerfile.sim -t perception-sim .
+docker run --rm -it perception-sim
+```
+
+The SLAM node can also run against any other camera stream:
+
+```bash
+python -m slam.ros_node --ros-args -p image_topic:=/my/image -p camera_info_topic:=/my/camera_info
+```
+
+Poses are published in the `slam_map` frame — the optical frame of the first
+image (z forward), up to scale. The IMU is bridged but not yet used by SLAM.
+The world is generated; edit `sim/worlds/generate_world.py` and regenerate with
+`python sim/worlds/generate_world.py > sim/worlds/slam_world.sdf`.
+
 ## Project structure
 
 ```
@@ -68,8 +109,16 @@ slam/
   mapping.py    keyframes and map points
   pipeline.py   SlamPipeline: the end-to-end workflow
   __main__.py   command-line entry point
+  ros_node.py   ROS 2 node: camera topics in, pose/path/map points out
+  ros_convert.py  ROS-free message conversions (image, intrinsics, quaternion)
+sim/
+  worlds/       Gazebo world (generated) and its generator script
+  config/       ros_gz_bridge topic mappings
+  launch/       sim.launch.py: Gazebo + bridge + driver + SLAM node
+  drive.py      drives the camera rig in a circle via /cmd_vel
 tests/
   test_slam.py  synthetic-data tests for geometry and the pipeline
+  test_ros_convert.py  tests for ROS message conversions
 ```
 
 ## Contributing
