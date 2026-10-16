@@ -37,8 +37,9 @@ Visualization Manager:
       Marker Scale: 0.4
       Show Arrows: false
       Show Axes: true
-      Show Names: true
-      Filter (whitelist): ^(world|base_footprint|base_scan)$
+      # Names would sit on top of the robot at this zoom.
+      Show Names: false
+      Filter (whitelist): ^(world|base_footprint)$
       Value: true
     - Class: rviz_default_plugins/Image
       Name: Camera
