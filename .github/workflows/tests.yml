@@ -98,7 +98,7 @@ jobs:
           echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
             | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
           sudo apt-get update
-          sudo apt-get install -y libopencv-dev gz-harmonic libegl-mesa0 libgl1-mesa-dri
+          sudo apt-get install -y libopencv-dev gz-harmonic libegl-mesa0 libgl1-mesa-dri gdb
       - name: Build with ASan + UBSan
         run: |
           cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
@@ -113,9 +113,23 @@ jobs:
         if: always()
         run: python3 .github/scripts/junit_summary.py "C++ core (ASan + UBSan)" reports/cpp-tests-asan.xml >> "$GITHUB_STEP_SUMMARY"
       - name: Gazebo end-to-end
+        timeout-minutes: 12
+        # A watchdog dumps every thread's backtrace and fails the step if the
+        # run is still going well past --duration, instead of hanging the job.
         run: |
-          set -o pipefail
-          cpp/build/gz_slam --headless --duration 120 --output reports/gz_cpp 2>&1 | tee reports/gz_cpp.log
+          stdbuf -oL -eL cpp/build/gz_slam --headless --duration 120 --output reports/gz_cpp \
+            > reports/gz_cpp.log 2>&1 &
+          pid=$!
+          tail -f reports/gz_cpp.log --pid "$pid" &
+          for _ in $(seq 1 360); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "::error::gz_slam still running after 360 s; thread backtraces:"
+            sudo gdb -p "$pid" -batch -ex "thread apply all bt" 2>&1 | tee reports/gz_cpp_hang.log
+            ps -ef --forest | tee -a reports/gz_cpp_hang.log
+            kill -9 "$pid"; pkill -9 -f "gz sim" || true
+            exit 1
+          fi
+          wait "$pid"
           grep -q "^ATE" reports/gz_cpp.log
       - name: Sanitizer report
         if: always()
