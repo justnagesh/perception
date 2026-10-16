@@ -77,7 +77,10 @@ Gazebo (slam_world.sdf)            ros_gz_bridge               ROS 2
   camera_rig  --camera-->  /camera/image_raw, /camera/camera_info  --> slam node
               --imu----->  /imu                                       |
               <-cmd_vel--  /cmd_vel  <-- sim/drive.py (circle)        v
-                                                 /slam/pose, /slam/path, /slam/map_points
+              --pose---->  /sim/rig_pose          /slam/pose, /slam/path, /slam/map_points
+                              |
+                              v
+                     sim/rig_tf.py --> /tf world -> base_footprint --> TurtleBot3 in RViz
 ```
 
 Requires ROS 2 Jazzy and Gazebo Harmonic (`ros-jazzy-ros-gz`). From the repo root:
@@ -88,6 +91,7 @@ ros2 launch sim/launch/sim.launch.py               # with Gazebo GUI
 ros2 launch sim/launch/sim.launch.py headless:=true
 ros2 launch sim/launch/sim.launch.py drive:=false  # drive the rig yourself on /cmd_vel
 ros2 launch sim/launch/sim.launch.py rviz:=false   # no RViz
+ros2 launch sim/launch/sim.launch.py rviz_config:=turtlebot3   # RViz view following the TurtleBot3
 ```
 
 ### RViz
@@ -99,9 +103,11 @@ RViz opens with `sim/rviz/slam.rviz` unless the sim is headless (force it with
 - **SLAM path** (green) — `/slam/path`, the keyframe trajectory
 - **SLAM pose** — `/slam/pose`, the current camera pose as axes
 - **Map points** — `/slam/map_points`, triangulated landmarks coloured by height
-- **TF** — `world` and `slam_map` (the camera's optical frame at the start pose)
+- **TurtleBot3** — a TurtleBot3 model at the rig's ground-truth pose (see below)
+- **TF** — `world`, `slam_map` (the camera's optical frame at the start pose) and
+  `base_footprint` (the TurtleBot3)
 
-![RViz: camera feed, SLAM path and map points in the Gazebo sim](docs/images/rviz.png)
+![RViz: camera feed, SLAM path, map points and the TurtleBot3 in the Gazebo sim](docs/images/rviz.png)
 
 The path is up to scale, so its origin and heading match the rig's circle in
 the world but not its size. To open RViz against an already running sim:
@@ -110,8 +116,30 @@ the world but not its size. To open RViz against an already running sim:
 rviz2 -d sim/rviz/slam.rviz --ros-args -p use_sim_time:=true
 ```
 
-CI captures this screenshot on every run: the `sim-smoke` job runs RViz on a
-virtual display (Xvfb) and uploads `rviz.png` in the `sim-smoke-report` artifact.
+#### TurtleBot3
+
+A TurtleBot3 model rides the camera rig, so RViz shows where the robot really is
+next to what SLAM estimates. Gazebo publishes the rig's ground-truth pose
+(`PosePublisher` on `camera_rig`, bridged to `/sim/rig_pose`); `sim/rig_tf.py`
+drops it onto the ground (the rig flies at 0.6 m) and broadcasts
+`world -> base_footprint`, and `robot_state_publisher` adds the robot's links from
+`turtlebot3_description` (`ros-jazzy-turtlebot3-description`). The robot is only
+in RViz; Gazebo still simulates the plain camera rig.
+
+At the overview's zoom the robot is small; `sim/rviz/turtlebot3.rviz` follows it
+up close with the camera feed:
+
+```bash
+ros2 launch sim/launch/sim.launch.py rviz_config:=turtlebot3
+ros2 launch sim/launch/sim.launch.py turtlebot3_model:=waffle   # burger (default), waffle, waffle_pi
+```
+
+![RViz: TurtleBot3 Burger following the camera rig's ground-truth pose](docs/images/rviz-turtlebot3.png)
+
+CI captures both screenshots on every run: the `sim-smoke` job runs RViz on a
+virtual display (Xvfb) and uploads `rviz.png` and `rviz-turtlebot3.png` in the
+`sim-smoke-report` artifact. The smoke test also fails if the TurtleBot3's
+`world -> base_footprint` transform is missing or never moves.
 
 On macOS, use the Docker image (headless):
 
@@ -228,9 +256,11 @@ slam/
 sim/
   worlds/       Gazebo world (generated) and its generator script
   config/       ros_gz_bridge topic mappings
-  launch/       sim.launch.py: Gazebo + bridge + driver + SLAM node + RViz
-  rviz/         slam.rviz: RViz layout for the camera, pose, path and map points
+  launch/       sim.launch.py: Gazebo + bridge + driver + SLAM node + TurtleBot3 + RViz
+  rviz/         slam.rviz: RViz layout for the camera, pose, path, map points and
+                TurtleBot3; turtlebot3.rviz: a view following the TurtleBot3
   drive.py      drives the camera rig in a circle via /cmd_vel
+  rig_tf.py     broadcasts the TurtleBot3's world -> base_footprint from the rig's pose
   smoke_test.py checks the running sim streams and SLAM tracks (used by CI)
 tests/
   test_slam.py  synthetic-data tests for geometry and the pipeline
