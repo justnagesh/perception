@@ -100,20 +100,26 @@ jobs:
         run: |
           set -o pipefail
           cmake --build cpp/build -j"$(nproc)" 2>&1 | tee reports/build.log
+      - name: Select files to analyse
+        # Only our sources: not googletest or other fetched dependencies.
+        run: |
+          mkdir -p cpp/build/analysis
+          python3 -c "import json; db = json.load(open('cpp/build/compile_commands.json')); json.dump([e for e in db if '/cpp/core/' in e['file'] or '/cpp/gazebo/' in e['file']], open('cpp/build/analysis/compile_commands.json', 'w'), indent=1)"
+          python3 -c "import json; [print(e['file']) for e in json.load(open('cpp/build/analysis/compile_commands.json'))]"
       - name: cppcheck
         run: |
-          cppcheck --project=cpp/build/compile_commands.json -j"$(nproc)" \
-            --file-filter='*/cpp/core/*' --file-filter='*/cpp/gazebo/*' \
+          cppcheck --project=cpp/build/analysis/compile_commands.json -j"$(nproc)" \
             --enable=warning,style,performance,portability --inconclusive \
             --suppress=missingIncludeSystem \
             --template='{file}:{line}:{severity}:{id}:{message}' 2> reports/cppcheck.log
       - name: clang-tidy
+        if: always()
         run: |
           cfg=cpp/.clang-tidy
           [ -f "$cfg" ] || cfg=.github/misra/clang-tidy.yaml
           echo "Using $cfg"
-          python3 -c "import json; [print(e['file']) for e in json.load(open('cpp/build/compile_commands.json')) if '/cpp/core/' in e['file'] or '/cpp/gazebo/' in e['file']]" \
-            | xargs -P"$(nproc)" -n1 clang-tidy -p cpp/build --config-file="$cfg" --extra-arg=-Wno-everything --quiet \
+          python3 -c "import json; [print(e['file']) for e in json.load(open('cpp/build/analysis/compile_commands.json'))]" \
+            | xargs -P"$(nproc)" -n1 clang-tidy -p cpp/build/analysis --config-file="$cfg" --extra-arg=-Wno-everything --quiet \
             > reports/clang-tidy.log 2>&1 || true
       - name: Report
         if: always()
