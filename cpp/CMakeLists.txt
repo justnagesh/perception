@@ -30,6 +30,7 @@ set(SLAM_WARNINGS -Wall -Wextra)
 if(SLAM_STRICT_WARNINGS)
   list(APPEND SLAM_WARNINGS -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Wold-style-cast
        -Wcast-qual -Wuseless-cast -Wnull-dereference -Wdouble-promotion -Wimplicit-fallthrough
+       -Wfloat-equal
        -Werror)
   if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     list(REMOVE_ITEM SLAM_WARNINGS -Wuseless-cast)  # GCC only
