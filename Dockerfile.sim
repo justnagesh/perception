@@ -1,0 +1,16 @@
+# ROS 2 Jazzy + Gazebo Harmonic environment for the SLAM simulation.
+#   docker build -f Dockerfile.sim -t perception-sim .
+#   docker run --rm -it perception-sim
+FROM osrf/ros:jazzy-desktop
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ros-jazzy-ros-gz \
+        python3-opencv \
+        python3-numpy \
+        python3-pytest \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /perception
+COPY . .
+
+CMD ["bash", "-c", "source /opt/ros/jazzy/setup.bash && ros2 launch sim/launch/sim.launch.py headless:=true"]
