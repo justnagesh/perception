@@ -78,6 +78,8 @@ Gazebo (slam_world.sdf)            ros_gz_bridge               ROS 2
               --imu----->  /imu                                       |
               <-cmd_vel--  /cmd_vel  <-- sim/drive.py (circle)        v
                                                  /slam/pose, /slam/path, /slam/map_points
+  turtlebot3_burger --odom, scan, imu-->  /tb3/odom, /tb3/scan, /tb3/imu, /tf
+                    <-cmd_vel---------   /tb3/cmd_vel  <-- sim/drive.py (0.5 m circle)
 ```
 
 Requires ROS 2 Jazzy and Gazebo Harmonic (`ros-jazzy-ros-gz`). From the repo root:
@@ -86,7 +88,23 @@ Requires ROS 2 Jazzy and Gazebo Harmonic (`ros-jazzy-ros-gz`). From the repo roo
 source /opt/ros/jazzy/setup.bash
 ros2 launch sim/launch/sim.launch.py               # with Gazebo GUI
 ros2 launch sim/launch/sim.launch.py headless:=true
-ros2 launch sim/launch/sim.launch.py drive:=false  # drive the rig yourself on /cmd_vel
+ros2 launch sim/launch/sim.launch.py drive:=false  # drive the robots yourself
+ros2 launch sim/launch/sim.launch.py turtlebot3:=false  # camera rig only
+```
+
+### TurtleBot3
+
+A TurtleBot3 Burger from `turtlebot3_gazebo` (`ros-jazzy-turtlebot3-gazebo`) is
+spawned at `(0, -0.5)` and drives a 0.5 m circle at 0.15 m/s around the world
+origin, inside the box-free centre of the world and out of the camera rig's view,
+so it doesn't disturb SLAM. Its gz topics are moved under `/tb3/` (see
+`sim/turtlebot3.py`) so its IMU doesn't collide with the rig's `/imu`.
+DiffDrive odometry is published on `/tb3/odom` and as `odom -> base_footprint`
+on `/tf`; a static `world -> odom` transform places it at the spawn pose.
+Drive it yourself with `drive:=false`:
+
+```bash
+ros2 topic pub /tb3/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}, angular: {z: 0.3}}"
 ```
 
 On macOS, use the Docker image (headless):
@@ -123,13 +141,15 @@ slam/
   ros_convert.py  ROS-free message conversions (image, intrinsics, quaternion)
 sim/
   worlds/       Gazebo world (generated) and its generator script
-  config/       ros_gz_bridge topic mappings
-  launch/       sim.launch.py: Gazebo + bridge + driver + SLAM node
-  drive.py      drives the camera rig in a circle via /cmd_vel
-  smoke_test.py checks the running sim streams and SLAM tracks (used by CI)
+  config/       ros_gz_bridge topic mappings (camera rig, TurtleBot3)
+  launch/       sim.launch.py: Gazebo + bridge + drivers + SLAM node + TurtleBot3
+  drive.py      drives a robot in a circle via /cmd_vel
+  turtlebot3.py TurtleBot3 spawn pose, drive circle and topic namespacing
+  smoke_test.py checks the sim streams, SLAM tracks and the TurtleBot3 moves (used by CI)
 tests/
   test_slam.py  synthetic-data tests for geometry and the pipeline
   test_ros_convert.py  tests for ROS message conversions
+  test_turtlebot3.py   tests for TurtleBot3 topic namespacing
 ```
 
 ## Contributing

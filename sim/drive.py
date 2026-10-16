@@ -1,7 +1,9 @@
-"""Drive the simulated camera rig around a circle by publishing /cmd_vel.
+"""Drive a simulated robot around a circle by publishing /cmd_vel.
 
-The radius matches RADIUS in sim/worlds/generate_world.py so the rig stays
-in the obstacle-free band.
+The defaults drive the camera rig: the radius matches RADIUS in
+sim/worlds/generate_world.py so the rig stays in the obstacle-free band.
+The launch file reuses it for the TurtleBot3 by remapping /cmd_vel and
+setting speed/radius from sim/turtlebot3.py.
 """
 
 import rclpy
