@@ -72,6 +72,64 @@ jobs:
           name: cpp-report
           path: reports/
 
+  cpp-quality:
+    # MISRA C++:2023-aligned static analysis of the C++ core and Gazebo wrapper
+    # with open-source tools: strict compiler warnings, cppcheck and clang-tidy
+    # (cpp/.clang-tidy). clang-tidy findings fail the job; the others are
+    # reported on the run summary.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenCV, Gazebo Harmonic and analysers
+        run: |
+          sudo curl -fsSL https://packages.osrfoundation.org/gazebo.gpg \
+            -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
+            | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
+          sudo apt-get update
+          sudo apt-get install -y libopencv-dev gz-harmonic cppcheck clang-tidy
+          cppcheck --version && clang-tidy --version
+      - name: Configure
+        run: |
+          mkdir -p reports
+          cmake -S cpp -B cpp/build -DSLAM_BUILD_GAZEBO=ON -DSLAM_BUILD_TESTS=OFF \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Wold-style-cast -Wcast-qual -Wdouble-promotion -Wfloat-equal"
+      - name: Strict-warnings build
+        run: |
+          set -o pipefail
+          cmake --build cpp/build -j"$(nproc)" 2>&1 | tee reports/build.log
+      - name: cppcheck
+        run: |
+          cppcheck --project=cpp/build/compile_commands.json -j"$(nproc)" \
+            --file-filter='*/cpp/core/*' --file-filter='*/cpp/gazebo/*' \
+            --enable=warning,style,performance,portability --inconclusive \
+            --suppress=missingIncludeSystem \
+            --template='{file}:{line}:{severity}:{id}:{message}' 2> reports/cppcheck.log
+      - name: clang-tidy
+        run: |
+          cfg=cpp/.clang-tidy
+          [ -f "$cfg" ] || cfg=.github/misra/clang-tidy.yaml
+          echo "Using $cfg"
+          python3 -c "import json; [print(e['file']) for e in json.load(open('cpp/build/compile_commands.json')) if '/cpp/core/' in e['file'] or '/cpp/gazebo/' in e['file']]" \
+            | xargs -P"$(nproc)" -n1 clang-tidy -p cpp/build --config-file="$cfg" --extra-arg=-Wno-everything --quiet \
+            > reports/clang-tidy.log 2>&1 || true
+      - name: Report
+        if: always()
+        run: |
+          status=0
+          python3 .github/scripts/cpp_quality_summary.py \
+            --clang-tidy reports/clang-tidy.log --cppcheck reports/cppcheck.log \
+            --warnings reports/build.log --fail-on clang-tidy > reports/summary.md || status=$?
+          cat reports/summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpp-quality-report
+          path: reports/
+
   sim-smoke:
     # Builds Dockerfile.sim, runs the headless Gazebo sim and checks that the
     # camera streams and the SLAM node publishes moving poses.
