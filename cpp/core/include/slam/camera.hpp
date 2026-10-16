@@ -8,7 +8,10 @@ namespace slam {
 
 // Pinhole camera intrinsics.
 struct Camera {
-  double fx, fy, cx, cy;
+  double fx{0.0};
+  double fy{0.0};
+  double cx{0.0};
+  double cy{0.0};
 
   cv::Matx33d K() const { return {fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0}; }
 
@@ -19,7 +22,9 @@ struct Camera {
   std::vector<cv::Point2d> project(const std::vector<cv::Point3d>& points_cam) const {
     std::vector<cv::Point2d> uv;
     uv.reserve(points_cam.size());
-    for (const auto& p : points_cam) uv.emplace_back(fx * p.x / p.z + cx, fy * p.y / p.z + cy);
+    for (const auto& p : points_cam) {
+      uv.emplace_back(((fx * p.x) / p.z) + cx, ((fy * p.y) / p.z) + cy);
+    }
     return uv;
   }
 };

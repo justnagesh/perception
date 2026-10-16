@@ -1,0 +1,70 @@
+# MISRA-aligned static analysis for the C++ core and Gazebo wrapper.
+#
+# Open-source tools cannot check MISRA C++ itself (that needs a licensed tool
+# such as Cppcheck Premium, PC-lint Plus or Helix QAC). These are the
+# clang-tidy checks that cover the same ground, in this order of MISRA topic:
+#   control flow (braces, switch coverage, no goto, no recursion)
+#   essential types (implicit bool/narrowing conversions, signed bitwise ops)
+#   initialisation and declarations (init everything, one declaration each)
+#   casts (no C-style, const_cast, reinterpret_cast, unions, varargs, slicing)
+#   classes (rule of five, explicit conversions, override, virtual dtors)
+#   unchecked results, unused parameters and other dead or undefined code
+#   language subset (no malloc, C arrays, NULL, C headers, rand, asm)
+# Every finding is an error in CI (WarningsAsErrors). A justified deviation
+# is marked in place with `// NOLINT(<check>): <reason>`.
+Checks: >
+  -*,
+  clang-analyzer-core.*,
+  clang-analyzer-cplusplus.*,
+  clang-analyzer-deadcode.*,
+  clang-analyzer-unix.*,
+  readability-braces-around-statements,
+  hicpp-multiway-paths-covered,
+  bugprone-switch-missing-default-case,
+  cppcoreguidelines-avoid-goto,
+  misc-no-recursion,
+  readability-implicit-bool-conversion,
+  bugprone-narrowing-conversions,
+  bugprone-integer-division,
+  bugprone-misplaced-widening-cast,
+  bugprone-signed-char-misuse,
+  hicpp-signed-bitwise,
+  readability-uppercase-literal-suffix,
+  cppcoreguidelines-init-variables,
+  cppcoreguidelines-pro-type-member-init,
+  readability-isolate-declaration,
+  cppcoreguidelines-pro-type-cstyle-cast,
+  cppcoreguidelines-pro-type-const-cast,
+  cppcoreguidelines-pro-type-reinterpret-cast,
+  cppcoreguidelines-pro-type-union-access,
+  cppcoreguidelines-pro-type-vararg,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-special-member-functions,
+  hicpp-explicit-conversions,
+  modernize-use-override,
+  cppcoreguidelines-virtual-class-destructor,
+  cert-err33-c,
+  bugprone-unused-return-value,
+  misc-unused-parameters,
+  misc-redundant-expression,
+  bugprone-unhandled-self-assignment,
+  bugprone-use-after-move,
+  bugprone-dangling-handle,
+  bugprone-undefined-memory-manipulation,
+  cppcoreguidelines-no-malloc,
+  cppcoreguidelines-avoid-c-arrays,
+  modernize-use-nullptr,
+  modernize-deprecated-headers,
+  cert-dcl50-cpp,
+  cert-err58-cpp,
+  cert-msc50-cpp,
+  hicpp-exception-baseclass,
+  hicpp-no-assembler
+
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/cpp/(core|gazebo)/.*'
+CheckOptions:
+  # MISRA requires braces on every if/else/loop body, single statements included.
+  readability-braces-around-statements.ShortStatementLines: 0
+  cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
+  bugprone-narrowing-conversions.WarnOnFloatingPointNarrowingConversion: true

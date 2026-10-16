@@ -3,6 +3,7 @@
 #include <opencv2/calib3d.hpp>
 
 #include <cmath>
+#include <cstddef>
 
 namespace slam {
 
@@ -25,18 +26,27 @@ Pose inverse(const Pose& T) {
 std::optional<RelativePose> estimate_relative_pose(const std::vector<cv::Point2d>& pts1,
                                                    const std::vector<cv::Point2d>& pts2,
                                                    const cv::Matx33d& K) {
-  if (pts1.size() < 8) return std::nullopt;
+  if (pts1.size() < 8U) {
+    return std::nullopt;
+  }
   cv::Mat mask;
   const cv::Mat E = cv::findEssentialMat(pts1, pts2, K, cv::RANSAC, 0.999, 1.0, 1000, mask);
   // Several solutions come back stacked as a 3k x 3 matrix; treat as failure.
-  if (E.rows != 3 || E.cols != 3) return std::nullopt;
+  if ((E.rows != 3) || (E.cols != 3)) {
+    return std::nullopt;
+  }
 
-  cv::Mat R, t;
+  cv::Mat R;
+  cv::Mat t;
   const int n_inliers = cv::recoverPose(E, pts1, pts2, K, R, t, mask);
-  if (n_inliers < 8) return std::nullopt;
+  if (n_inliers < 8) {
+    return std::nullopt;
+  }
 
-  RelativePose rel{cv::Matx33d(R), cv::Vec3d(t), std::vector<bool>(pts1.size())};
-  for (int i = 0; i < mask.rows; ++i) rel.inliers[i] = mask.at<uchar>(i) != 0;
+  RelativePose rel{cv::Matx33d(R), cv::Vec3d(t), std::vector<bool>(pts1.size(), false)};
+  for (int i = 0; i < mask.rows; ++i) {
+    rel.inliers[static_cast<std::size_t>(i)] = (mask.at<uchar>(i) != 0U);
+  }
   return rel;
 }
 
@@ -45,13 +55,15 @@ Triangulation triangulate(const std::vector<cv::Point2d>& pts1,
                           const cv::Matx33d& R, const cv::Vec3d& t) {
   Triangulation out;
   out.keep.assign(pts1.size(), false);
-  if (pts1.empty()) return out;
+  if (pts1.empty()) {
+    return out;
+  }
 
-  cv::Matx34d P1 = K * cv::Matx34d::eye();
-  cv::Matx34d Rt(R(0, 0), R(0, 1), R(0, 2), t[0],  //
-                 R(1, 0), R(1, 1), R(1, 2), t[1],  //
-                 R(2, 0), R(2, 1), R(2, 2), t[2]);
-  cv::Matx34d P2 = K * Rt;
+  const cv::Matx34d P1 = K * cv::Matx34d::eye();
+  const cv::Matx34d Rt(R(0, 0), R(0, 1), R(0, 2), t[0],  //
+                       R(1, 0), R(1, 1), R(1, 2), t[1],  //
+                       R(2, 0), R(2, 1), R(2, 2), t[2]);
+  const cv::Matx34d P2 = K * Rt;
 
   cv::Mat X_h;
   cv::triangulatePoints(P1, P2, pts1, pts2, X_h);
@@ -59,10 +71,11 @@ Triangulation triangulate(const std::vector<cv::Point2d>& pts1,
 
   for (int i = 0; i < X_h.cols; ++i) {
     const double w = X_h.at<double>(3, i);
-    const cv::Vec3d X(X_h.at<double>(0, i) / w, X_h.at<double>(1, i) / w, X_h.at<double>(2, i) / w);
-    const double depth2 = (R * X + t)[2];
-    if (X[2] > 0 && depth2 > 0) {
-      out.keep[i] = true;
+    const cv::Vec3d X(X_h.at<double>(0, i) / w, X_h.at<double>(1, i) / w,
+                      X_h.at<double>(2, i) / w);
+    const double depth2 = ((R * X) + t)[2];
+    if ((X[2] > 0.0) && (depth2 > 0.0)) {
+      out.keep[static_cast<std::size_t>(i)] = true;
       out.points.emplace_back(X[0], X[1], X[2]);
     }
   }
@@ -72,10 +85,15 @@ Triangulation triangulate(const std::vector<cv::Point2d>& pts1,
 bool is_pure_rotation(const std::vector<cv::Point2d>& pts1, const std::vector<cv::Point2d>& pts2,
                       const cv::Matx33d& K, double min_inlier_ratio,
                       double max_orthogonality_error) {
-  if (pts1.size() < 4) return false;
+  if (pts1.size() < 4U) {
+    return false;
+  }
   cv::Mat mask;
   const cv::Mat H = cv::findHomography(pts1, pts2, cv::RANSAC, 2.0, mask);
-  if (H.empty() || cv::countNonZero(mask) < min_inlier_ratio * mask.rows) return false;
+  if (H.empty() ||
+      (static_cast<double>(cv::countNonZero(mask)) < (min_inlier_ratio * static_cast<double>(mask.rows)))) {
+    return false;
+  }
 
   cv::Matx33d A = K.inv() * cv::Matx33d(H) * K;
   A *= 1.0 / std::cbrt(cv::determinant(A));

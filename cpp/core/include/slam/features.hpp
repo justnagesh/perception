@@ -3,6 +3,7 @@
 #include <opencv2/core.hpp>
 #include <opencv2/features2d.hpp>
 
+#include <cstddef>
 #include <vector>
 
 namespace slam {
@@ -14,14 +15,21 @@ struct Features {
 
 // Index pairs of matched keypoints: features_a.keypoints[a[i]] <-> features_b.keypoints[b[i]].
 struct Matches {
-  std::vector<int> a, b;
-  size_t size() const { return a.size(); }
+  std::vector<std::size_t> a;
+  std::vector<std::size_t> b;
+  std::size_t size() const { return a.size(); }
 };
 
 // Feature detection and matching; an interface so tests can substitute a double.
 class Extractor {
  public:
+  Extractor() = default;
+  Extractor(const Extractor&) = delete;
+  Extractor& operator=(const Extractor&) = delete;
+  Extractor(Extractor&&) = delete;
+  Extractor& operator=(Extractor&&) = delete;
   virtual ~Extractor() = default;
+
   virtual Features extract(const cv::Mat& image) = 0;
   virtual Matches match(const Features& a, const Features& b) = 0;
 };

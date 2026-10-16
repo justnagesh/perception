@@ -139,6 +139,32 @@ cpp/build/gz_slam --duration 60          # add --headless on a machine with no d
 trajectory. `gz_slam` writes those plus `est_vs_gt.txt` to `output/gz_cpp/`
 and prints the scale-aligned trajectory error (ATE).
 
+### MISRA-aligned checks
+
+CI (`cpp-misra` job) gates `cpp/core` and `cpp/gazebo` on three analyzers; any
+finding fails the build:
+
+- strict compiler warnings as errors (`-DSLAM_STRICT_WARNINGS=ON`: `-Wconversion`,
+  `-Wsign-conversion`, `-Wshadow`, `-Wold-style-cast`, ...)
+- clang-tidy with the MISRA-aligned checks in `cpp/.clang-tidy`
+- cppcheck (warning, style, performance, portability)
+
+Open-source tools cover only a MISRA-aligned subset; a certified MISRA C++:2023
+report needs a licensed checker (Cppcheck Premium, PC-lint Plus, Helix QAC).
+To run the same checks locally:
+
+```bash
+cmake -S cpp -B cpp/build -DSLAM_STRICT_WARNINGS=ON
+cmake --build cpp/build -j
+run-clang-tidy -p cpp/build -quiet "cpp/(core|gazebo)/"
+cppcheck --enable=warning,style,performance,portability --std=c++17 --language=c++ \
+  -I cpp/core/include -I cpp/gazebo --suppress=missingIncludeSystem \
+  --suppress=useStlAlgorithm --inline-suppr --error-exitcode=1 cpp/core cpp/gazebo
+```
+
+A justified deviation is marked where it occurs, e.g.
+`// cppcheck-suppress <id> ; <reason>` or `// NOLINT(<check>): <reason>`.
+
 ## Project structure
 
 ```

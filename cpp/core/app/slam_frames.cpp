@@ -8,36 +8,49 @@
 #include <opencv2/videoio.hpp>
 
 #include <algorithm>
-#include <cstdio>
+#include <cctype>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 
 namespace {
 
-[[noreturn]] void usage(const char* msg) {
+[[noreturn]] void usage(const std::string& msg) {
   std::cerr << msg << "\nUsage: slam_frames --input PATH --fx F --fy F --cx F --cy F "
                       "[--output DIR] [--min-parallax PX] [--min-matches N]\n";
   std::exit(2);
 }
 
-}  // namespace
+std::string lower(std::string s) {
+  (void)std::transform(s.begin(), s.end(), s.begin(), [](char c) {
+    return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  });
+  return s;
+}
 
-int main(int argc, char** argv) {
+int run(int argc, char** argv) {
+  const std::vector<std::string> argv_s(argv, std::next(argv, argc));
   std::map<std::string, std::string> args{
       {"--output", "output"}, {"--min-parallax", "15"}, {"--min-matches", "50"}};
-  for (int i = 1; i < argc; ++i) {
-    if (i + 1 >= argc) usage("Missing value for argument");
-    args[argv[i]] = argv[i + 1];
-    ++i;
+  for (std::size_t i = 1U; i < argv_s.size(); i += 2U) {
+    if ((i + 1U) >= argv_s.size()) {
+      usage("Missing value for argument " + argv_s[i]);
+    }
+    args[argv_s[i]] = argv_s[i + 1U];
   }
-  for (const char* key : {"--input", "--fx", "--fy", "--cx", "--cy"})
-    if (!args.count(key)) usage((std::string("Missing ") + key).c_str());
+  for (const char* key : {"--input", "--fx", "--fy", "--cx", "--cy"}) {
+    if (args.count(key) == 0U) {
+      usage(std::string("Missing ") + key);
+    }
+  }
 
   const slam::Camera camera{std::stod(args["--fx"]), std::stod(args["--fy"]),
                             std::stod(args["--cx"]), std::stod(args["--cy"])};
@@ -46,13 +59,16 @@ int main(int argc, char** argv) {
   options.min_matches = std::stoi(args["--min-matches"]);
   slam::Pipeline pipeline(camera, options);
 
-  int frame_count = 0;
-  auto process = [&](const cv::Mat& frame) {
+  std::size_t frame_count = 0U;
+  std::cout << std::fixed << std::setprecision(3);
+  const auto process = [&pipeline, &frame_count](const cv::Mat& frame) {
     const slam::Pose pose = pipeline.process(frame);
-    if (frame_count++ % 50 == 0) {
+    if ((frame_count % 50U) == 0U) {
       const cv::Vec3d t = slam::translation(pose);
-      std::printf("frame %d: position [%.3f %.3f %.3f]\n", frame_count - 1, t[0], t[1], t[2]);
+      std::cout << "frame " << frame_count << ": position [" << t[0] << ' ' << t[1] << ' '
+                << t[2] << "]\n";
     }
+    ++frame_count;
   };
 
   const fs::path input = args["--input"];
@@ -60,28 +76,48 @@ int main(int argc, char** argv) {
     const std::set<std::string> exts{".png", ".jpg", ".jpeg", ".bmp"};
     std::vector<fs::path> paths;
     for (const auto& entry : fs::directory_iterator(input)) {
-      std::string ext = entry.path().extension().string();
-      std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-      if (exts.count(ext)) paths.push_back(entry.path());
+      if (exts.count(lower(entry.path().extension().string())) != 0U) {
+        paths.push_back(entry.path());
+      }
     }
     std::sort(paths.begin(), paths.end());
     for (const auto& path : paths) {
       const cv::Mat image = cv::imread(path.string(), cv::IMREAD_GRAYSCALE);
-      if (!image.empty()) process(image);
+      if (!image.empty()) {
+        process(image);
+      }
     }
   } else {
     cv::VideoCapture cap(input.string());
-    if (!cap.isOpened()) usage(("Could not open input: " + input.string()).c_str());
+    if (!cap.isOpened()) {
+      usage("Could not open input: " + input.string());
+    }
     cv::Mat frame;
-    while (cap.read(frame)) process(frame);
+    while (cap.read(frame)) {
+      process(frame);
+    }
   }
 
   const fs::path out = args["--output"];
-  fs::create_directories(out);
+  (void)fs::create_directories(out);
   pipeline.save_trajectory((out / "trajectory.txt").string());
   pipeline.save_map_points((out / "map_points.txt").string());
-  std::printf("Processed %zu frames, %zu keyframes, %zu map points -> %s/\n",
-              pipeline.trajectory().size(), pipeline.map().keyframes.size(),
-              pipeline.map().points.size(), out.string().c_str());
+  std::cout << "Processed " << pipeline.trajectory().size() << " frames, "
+            << pipeline.map().keyframes.size() << " keyframes, " << pipeline.map().points.size()
+            << " map points -> " << out.string() << "/\n";
   return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  // No exception may escape main: report it and fail instead.
+  try {
+    return run(argc, argv);
+  } catch (const std::exception& e) {
+    std::cerr << "Error: " << e.what() << '\n';
+  } catch (...) {
+    std::cerr << "Error: unknown exception\n";
+  }
+  return 1;
 }
