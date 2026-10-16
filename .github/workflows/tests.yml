@@ -117,7 +117,8 @@ jobs:
         # A watchdog dumps every thread's backtrace and fails the step if the
         # run is still going well past --duration, instead of hanging the job.
         run: |
-          stdbuf -oL -eL cpp/build/gz_slam --headless --duration 120 --output reports/gz_cpp \
+          # stdbuf line-buffers output via LD_PRELOAD, so ASan must not insist on loading first.
+          ASAN_OPTIONS="$ASAN_OPTIONS:verify_asan_link_order=0" stdbuf -oL -eL cpp/build/gz_slam --headless --duration 120 --output reports/gz_cpp \
             > reports/gz_cpp.log 2>&1 &
           pid=$!
           tail -f reports/gz_cpp.log --pid "$pid" &
