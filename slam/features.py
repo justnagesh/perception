@@ -26,8 +26,8 @@ class FeatureExtractor:
         return Features(pts, desc)
 
     def match(self, a: Features, b: Features) -> tuple[np.ndarray, np.ndarray]:
-        """Return matched Nx2 point arrays (pts_a, pts_b) using Lowe's ratio test."""
-        empty = np.empty((0, 2))
+        """Return index arrays (idx_a, idx_b) of matched keypoints using Lowe's ratio test."""
+        empty = np.empty(0, dtype=int)
         if a.descriptors is None or b.descriptors is None:
             return empty, empty
         if len(a.descriptors) < 2 or len(b.descriptors) < 2:
@@ -40,6 +40,6 @@ class FeatureExtractor:
         if not good:
             return empty, empty
 
-        pts_a = a.keypoints[[m.queryIdx for m in good]]
-        pts_b = b.keypoints[[m.trainIdx for m in good]]
-        return pts_a, pts_b
+        idx_a = np.array([m.queryIdx for m in good])
+        idx_b = np.array([m.trainIdx for m in good])
+        return idx_a, idx_b
