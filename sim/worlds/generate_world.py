@@ -21,8 +21,8 @@ CAMERA = """
           <always_on>1</always_on>
           <update_rate>15</update_rate>
           <topic>camera/image_raw</topic>
-          <camera_info_topic>camera/camera_info</camera_info_topic>
           <camera>
+            <camera_info_topic>camera/camera_info</camera_info_topic>
             <horizontal_fov>1.047</horizontal_fov>
             <image><width>640</width><height>480</height><format>R8G8B8</format></image>
             <clip><near>0.1</near><far>100</far></clip>

@@ -5,6 +5,7 @@ in the obstacle-free band.
 """
 
 import rclpy
+from rclpy.signals import SignalHandlerOptions
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 
@@ -26,7 +27,9 @@ class Driver(Node):
 
 
 def main() -> None:
-    rclpy.init()
+    # Handle SIGINT ourselves: rclpy's handler would shut the context down
+    # before the stop command below could be published.
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = Driver()
     try:
         rclpy.spin(node)

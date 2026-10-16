@@ -46,6 +46,20 @@ def generate_launch_description() -> LaunchDescription:
                 parameters=[{"config_file": str(SIM_DIR / "config" / "bridge.yaml")}, use_sim_time],
                 output="screen",
             ),
+            # slam_map is the camera's optical frame (z forward, x right, y down)
+            # at the rig's start pose: (0, -RADIUS, 0.6) plus the 0.1 m camera
+            # offset, see sim/worlds/generate_world.py. SLAM is up to scale, so
+            # only the origin and orientation line up with the world.
+            Node(
+                package="tf2_ros",
+                executable="static_transform_publisher",
+                arguments=[
+                    "--x", "0.1", "--y", "-5.0", "--z", "0.6",
+                    "--qx", "-0.5", "--qy", "0.5", "--qz", "-0.5", "--qw", "0.5",
+                    "--frame-id", "world", "--child-frame-id", "slam_map",
+                ],
+                parameters=[use_sim_time],
+            ),
             ExecuteProcess(
                 cmd=["python3", str(SIM_DIR / "drive.py"), "--ros-args", "-p", "use_sim_time:=true"],
                 condition=IfCondition(drive),

@@ -103,7 +103,9 @@ python -m slam.ros_node --ros-args -p image_topic:=/my/image -p camera_info_topi
 ```
 
 Poses are published in the `slam_map` frame — the optical frame of the first
-image (z forward), up to scale. The IMU is bridged but not yet used by SLAM.
+image (z forward), up to scale. In the sim, a static `world -> slam_map`
+transform places it at the rig's start pose. `/slam/path` keeps the last
+`path_max_length` poses (default 2000). The IMU is bridged but not yet used by SLAM.
 The world is generated; edit `sim/worlds/generate_world.py` and regenerate with
 `python sim/worlds/generate_world.py > sim/worlds/slam_world.sdf`.
 
@@ -124,6 +126,7 @@ sim/
   config/       ros_gz_bridge topic mappings
   launch/       sim.launch.py: Gazebo + bridge + driver + SLAM node
   drive.py      drives the camera rig in a circle via /cmd_vel
+  smoke_test.py checks the running sim streams and SLAM tracks (used by CI)
 tests/
   test_slam.py  synthetic-data tests for geometry and the pipeline
   test_ros_convert.py  tests for ROS message conversions

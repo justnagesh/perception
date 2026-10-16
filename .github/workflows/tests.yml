@@ -30,3 +30,37 @@ jobs:
         with:
           name: test-report-py${{ matrix.python }}
           path: reports/
+
+  sim-smoke:
+    # Builds Dockerfile.sim, runs the headless Gazebo sim and checks that the
+    # camera streams and the SLAM node publishes moving poses.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build sim image
+        run: docker build -f Dockerfile.sim -t perception-sim .
+      - name: ROS-side tests and imports
+        run: |
+          docker run --rm perception-sim bash -c \
+            "source /opt/ros/jazzy/setup.bash && python3 -m pytest -q && python3 -c 'import slam.ros_node'"
+      - name: Launch sim headless
+        run: docker run -d --name sim perception-sim
+      - name: Smoke test
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          docker exec sim bash -c "source /opt/ros/jazzy/setup.bash && python3 sim/smoke_test.py --duration 90" \
+            | tee reports/sim-smoke.md
+      - name: Report
+        if: always()
+        run: |
+          cat reports/sim-smoke.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "### ❌ Sim smoke test produced no report" >> "$GITHUB_STEP_SUMMARY"
+          docker logs sim > reports/sim-launch.log 2>&1 || true
+          printf '\n<details><summary>Launch log (last 60 lines)</summary>\n\n```\n%s\n```\n</details>\n' \
+            "$(tail -n 60 reports/sim-launch.log)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim-smoke-report
+          path: reports/

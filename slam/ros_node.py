@@ -6,7 +6,7 @@ Subscribes:
 
 Publishes:
     slam/pose        (geometry_msgs/PoseStamped)  current camera-to-world pose
-    slam/path        (nav_msgs/Path)              trajectory so far
+    slam/path        (nav_msgs/Path)              trajectory, last path_max_length poses
     slam/map_points  (sensor_msgs/PointCloud2)    triangulated map points
 
 Poses are expressed in ``map_frame``: the optical frame of the first camera
@@ -39,9 +39,13 @@ class SlamNode(Node):
         self.declare_parameter("min_parallax", 15.0)
         self.declare_parameter("min_matches", 50)
         self.declare_parameter("cloud_every_n_frames", 10)
+        self.declare_parameter("path_max_length", 2000)  # 0 = unbounded
 
         self.map_frame = self.get_parameter("map_frame").value
         self.cloud_every = self.get_parameter("cloud_every_n_frames").value
+        if self.cloud_every < 1:
+            raise ValueError("cloud_every_n_frames must be >= 1")
+        self.path_max_length = self.get_parameter("path_max_length").value
         self.pipeline: SlamPipeline | None = None
         self.path = Path()
         self.path.header.frame_id = self.map_frame
@@ -103,6 +107,8 @@ class SlamNode(Node):
 
         self.path.header.stamp = header.stamp
         self.path.poses.append(pose)
+        if self.path_max_length > 0 and len(self.path.poses) > self.path_max_length:
+            del self.path.poses[: -self.path_max_length]
         self.path_pub.publish(self.path)
 
 
