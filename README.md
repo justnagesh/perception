@@ -109,6 +109,36 @@ transform places it at the rig's start pose. `/slam/path` keeps the last
 The world is generated; edit `sim/worlds/generate_world.py` and regenerate with
 `python sim/worlds/generate_world.py > sim/worlds/slam_world.sdf`.
 
+## C++ core and Gazebo wrapper
+
+`cpp/` is a C++17 port of the same SLAM pipeline, split into two layers:
+
+```
+cpp/core     slam_core: the pipeline (ORB, essential matrix, triangulation,
+             keyframes, one map scale). Depends only on OpenCV; knows nothing
+             about Gazebo or ROS.
+cpp/gazebo   gz_slam: wrapper that reaches Gazebo over gz-transport. Starts
+             `gz sim`, drives the rig, converts camera frames for the core and
+             scores the trajectory against Gazebo's ground-truth poses.
+```
+
+Requires CMake 3.16+, OpenCV 4 or 5 and, for the wrapper, Gazebo Harmonic
+(gz-transport13, gz-msgs10). The wrapper is skipped if Gazebo isn't found
+(`-DSLAM_BUILD_GAZEBO=ON` makes it required).
+
+```bash
+cmake -S cpp -B cpp/build
+cmake --build cpp/build -j
+cpp/build/slam_tests                     # core unit tests
+cpp/build/slam_frames --input path/to/frames --fx 718.9 --fy 718.9 --cx 607.2 --cy 185.2
+cpp/build/gz_slam --duration 60          # add --headless on a machine with no display
+```
+
+`slam_frames` is the C++ version of `python -m slam` and writes the same
+`trajectory.txt` / `map_points.txt`. On the same input both produce the same
+trajectory. `gz_slam` writes those plus `est_vs_gt.txt` to `output/gz_cpp/`
+and prints the scale-aligned trajectory error (ATE).
+
 ## Project structure
 
 ```
@@ -130,6 +160,10 @@ sim/
 tests/
   test_slam.py  synthetic-data tests for geometry and the pipeline
   test_ros_convert.py  tests for ROS message conversions
+cpp/
+  core/         slam_core library (include/slam, src) and the slam_frames app
+  gazebo/       gz_slam: Gazebo wrapper (gz_bridge: gz-transport <-> core)
+  tests/        GoogleTest ports of the Python tests
 ```
 
 ## Contributing

@@ -31,6 +31,47 @@ jobs:
           name: test-report-py${{ matrix.python }}
           path: reports/
 
+  cpp:
+    # Builds the C++ core, its tests and the Gazebo wrapper, then runs the
+    # wrapper end to end against a headless Gazebo server.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenCV and Gazebo Harmonic
+        run: |
+          sudo curl -fsSL https://packages.osrfoundation.org/gazebo.gpg \
+            -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
+            | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
+          sudo apt-get update
+          sudo apt-get install -y libopencv-dev gz-harmonic libegl-mesa0 libgl1-mesa-dri
+      - name: Build
+        run: |
+          cmake -S cpp -B cpp/build -DSLAM_BUILD_GAZEBO=ON
+          cmake --build cpp/build -j"$(nproc)"
+      - name: Unit tests
+        run: |
+          mkdir -p reports
+          cpp/build/slam_tests --gtest_output=xml:reports/cpp-tests.xml
+      - name: Test summary
+        if: always()
+        run: python3 .github/scripts/junit_summary.py "C++ core" reports/cpp-tests.xml >> "$GITHUB_STEP_SUMMARY"
+      - name: Gazebo end-to-end
+        run: |
+          set -o pipefail
+          cpp/build/gz_slam --headless --duration 120 --output reports/gz_cpp 2>&1 | tee reports/gz_cpp.log
+          grep -q "^ATE" reports/gz_cpp.log
+      - name: Gazebo report
+        if: always()
+        run: |
+          printf '### C++ Gazebo end-to-end\n\n```\n%s\n```\n' "$(tail -n 8 reports/gz_cpp.log 2>/dev/null)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpp-report
+          path: reports/
+
   sim-smoke:
     # Builds Dockerfile.sim, runs the headless Gazebo sim and checks that the
     # camera streams and the SLAM node publishes moving poses.
