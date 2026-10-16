@@ -53,8 +53,9 @@ std::optional<RelativePose> estimate_relative_pose(const std::vector<cv::Point2d
 Triangulation triangulate(const std::vector<cv::Point2d>& pts1,
                           const std::vector<cv::Point2d>& pts2, const cv::Matx33d& K,
                           const cv::Matx33d& R, const cv::Vec3d& t) {
-  Triangulation out;
-  out.keep.assign(pts1.size(), false);
+  // Constructed rather than assign()ed: GCC 13 reports a false-positive
+  // -Wnull-dereference inside std::vector<bool>::assign.
+  Triangulation out{{}, std::vector<bool>(pts1.size(), false)};
   if (pts1.empty()) {
     return out;
   }

@@ -62,6 +62,8 @@ Checks: >
   hicpp-no-assembler
 
 WarningsAsErrors: '*'
+# The compile commands carry GCC-only warning flags (e.g. -Wuseless-cast) that clang doesn't know.
+ExtraArgs: ['-Wno-unknown-warning-option']
 HeaderFilterRegex: '.*/cpp/(core|gazebo)/.*'
 CheckOptions:
   # MISRA requires braces on every if/else/loop body, single statements included.
