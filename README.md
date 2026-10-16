@@ -21,6 +21,8 @@ git clone https://github.com/justnagesh/perception.git
 cd perception
 ```
 
+Requires Python 3.10 or newer.
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -47,16 +49,22 @@ pytest
 ## Workflow
 
 ```
-frame -> ORB features -> match to last keyframe -> enough parallax?
+frame -> ORB features -> match to last keyframe -> enough parallax, not pure rotation?
                                                     |-- no  -> reuse keyframe pose
                                                     '-- yes -> essential matrix + recoverPose
-                                                               -> new keyframe pose
                                                                -> triangulate map points
+                                                               -> rescale to the map's scale
+                                                               -> new keyframe pose
 ```
 
-This is monocular visual odometry with keyframe mapping: each keyframe step
-has unit-length translation, so the trajectory is correct only up to scale.
-There is no loop closure or bundle adjustment yet.
+This is monocular visual odometry with keyframe mapping. Monocular scale is
+unobservable, so the first keyframe step is defined as unit length; each later
+step is rescaled so points seen by consecutive keyframe pairs keep the same
+depth. The trajectory and map therefore share one scale, which is unknown in
+metres and drifts slowly over long runs. Pure rotation is detected with a
+homography check and adds no keyframe. When tracking is lost (too few
+matches), a warning is logged and frames reuse the last keyframe pose.
+There is no relocalization, loop closure or bundle adjustment yet.
 
 ## Gazebo simulation (ROS 2)
 

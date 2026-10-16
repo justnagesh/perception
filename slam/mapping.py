@@ -10,6 +10,9 @@ class Keyframe:
     index: int
     pose: np.ndarray  # 4x4 camera-to-world transform
     features: Features
+    # Per-keypoint depth in this keyframe's camera frame at map scale; NaN
+    # where the keypoint was not triangulated. Used to keep scale consistent.
+    depths: np.ndarray | None = None
 
 
 @dataclass

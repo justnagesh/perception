@@ -1,0 +1,32 @@
+name: tests
+
+on:
+  push:
+    branches: [pcl]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run tests
+        run: pytest -v --junitxml=reports/pytest-${{ matrix.python }}.xml
+      - name: Test summary
+        if: always()
+        run: python .github/scripts/junit_summary.py "Python ${{ matrix.python }}" reports/pytest-${{ matrix.python }}.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-report-py${{ matrix.python }}
+          path: reports/
