@@ -8,18 +8,20 @@ namespace slam {
 
 // Similarity transform dst ~= s * R * src + t.
 struct Similarity {
-  double s;
-  cv::Matx33d R;
-  cv::Vec3d t;
+  double s{1.0};
+  cv::Matx33d R{cv::Matx33d::eye()};
+  cv::Vec3d t{0.0, 0.0, 0.0};
 
-  cv::Vec3d apply(const cv::Vec3d& p) const { return s * (R * p) + t; }
+  cv::Vec3d apply(const cv::Vec3d& p) const { return (s * (R * p)) + t; }
 };
 
 // Least-squares similarity aligning src onto dst (Umeyama 1991).
 Similarity umeyama(const std::vector<cv::Vec3d>& src, const std::vector<cv::Vec3d>& dst);
 
 struct TrajectoryError {
-  double rmse, mean, max;
+  double rmse{0.0};
+  double mean{0.0};
+  double max{0.0};
   Similarity alignment;
 };
 

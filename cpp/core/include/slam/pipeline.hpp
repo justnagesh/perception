@@ -29,7 +29,7 @@ struct PipelineOptions {
 // whole trajectory and map share one scale (still unknown in metres).
 class Pipeline {
  public:
-  explicit Pipeline(const Camera& camera, PipelineOptions options = {},
+  explicit Pipeline(const Camera& cam, PipelineOptions options = {},
                     std::unique_ptr<Extractor> extractor = nullptr);
 
   // Process one frame and return its estimated camera-to-world pose.

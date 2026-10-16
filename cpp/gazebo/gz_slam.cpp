@@ -13,17 +13,19 @@
 #include "slam/eval.hpp"
 #include "slam/pipeline.hpp"
 
-#include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 
 #include <atomic>
 #include <chrono>
 #include <csignal>
-#include <cstring>
-#include <cstdio>
+#include <cstddef>
 #include <cstdlib>
+#include <cstring>
+#include <exception>
 #include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -41,6 +43,8 @@ namespace {
 
 std::atomic<bool> g_stop{false};
 
+extern "C" void on_sigint(int /*signal*/) { g_stop = true; }
+
 [[noreturn]] void usage(const std::string& msg) {
   std::cerr << msg << "\nUsage: gz_slam [--duration S] [--speed M/S] [--radius M] "
                       "[--min-parallax PX] [--min-matches N] [--world SDF] [--output DIR] "
@@ -52,55 +56,89 @@ double seconds_since(Clock::time_point t) {
   return std::chrono::duration<double>(Clock::now() - t).count();
 }
 
+void check_posix(int err, const char* what) {
+  if (err != 0) {
+    throw std::runtime_error(std::string(what) + ": " + std::strerror(err));
+  }
+}
+
 // A `gz sim` server child process, stopped (with its whole process group,
 // since `gz` forks the actual server) when this goes out of scope.
 class GzServer {
  public:
   GzServer(const std::string& world, bool headless) {
-    if (!fs::exists(world)) usage("World not found: " + world);
+    if (!fs::exists(world)) {
+      usage("World not found: " + world);
+    }
     std::vector<std::string> argv_s{"gz", "sim", "-s", "-r"};
-    if (headless) argv_s.push_back("--headless-rendering");
+    if (headless) {
+      argv_s.emplace_back("--headless-rendering");
+    }
     argv_s.push_back(world);
-    std::vector<char*> argv;
-    for (auto& a : argv_s) argv.push_back(a.data());
-    argv.push_back(nullptr);
+    std::vector<char*> spawn_argv;
+    // cppcheck-suppress constVariableReference ; posix_spawn needs char*, so data() must be non-const
+    for (auto& a : argv_s) {
+      spawn_argv.push_back(a.data());
+    }
+    spawn_argv.push_back(nullptr);
 
-    posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
-    posix_spawnattr_setpgroup(&attr, 0);
-    const int err = posix_spawnp(&pid_, "gz", nullptr, &attr, argv.data(), environ);
-    posix_spawnattr_destroy(&attr);
-    if (err) throw std::runtime_error("Could not start `gz sim`: " + std::string(strerror(err)));
+    posix_spawnattr_t attr{};
+    check_posix(posix_spawnattr_init(&attr), "posix_spawnattr_init");
+    check_posix(posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP), "posix_spawnattr_setflags");
+    check_posix(posix_spawnattr_setpgroup(&attr, 0), "posix_spawnattr_setpgroup");
+    const int err = posix_spawnp(&pid_, "gz", nullptr, &attr, spawn_argv.data(), environ);
+    (void)posix_spawnattr_destroy(&attr);
+    check_posix(err, "Could not start `gz sim`");
   }
   ~GzServer() {
-    kill(-pid_, SIGINT);
-    int status;
-    waitpid(pid_, &status, 0);
+    // Best effort on shutdown: the server may already have exited.
+    (void)kill(-pid_, SIGINT);
+    int status = 0;
+    (void)waitpid(pid_, &status, 0);
   }
   GzServer(const GzServer&) = delete;
   GzServer& operator=(const GzServer&) = delete;
+  GzServer(GzServer&&) = delete;
+  GzServer& operator=(GzServer&&) = delete;
 
  private:
-  pid_t pid_ = 0;
+  pid_t pid_{0};
 };
 
-}  // namespace
+void write_est_vs_gt(const fs::path& path, const std::vector<cv::Vec3d>& est,
+                     const std::vector<cv::Vec3d>& gt) {
+  std::ofstream out(path);
+  out << std::fixed << std::setprecision(6) << "# est_x est_y est_z gt_x gt_y gt_z\n";
+  for (std::size_t i = 0U; i < est.size(); ++i) {
+    out << est[i][0] << ' ' << est[i][1] << ' ' << est[i][2] << ' ' << gt[i][0] << ' '
+        << gt[i][1] << ' ' << gt[i][2] << '\n';
+  }
+  if (out.fail()) {
+    throw std::runtime_error("Error writing " + path.string());
+  }
+}
 
-int main(int argc, char** argv) {
+std::ostream& operator<<(std::ostream& os, const cv::Vec3d& v) {
+  return os << '[' << v[0] << ' ' << v[1] << ' ' << v[2] << ']';
+}
+
+int run(int argc, char** argv) {
+  const std::vector<std::string> argv_s(argv, std::next(argv, argc));
   std::map<std::string, std::string> args{
-      {"--duration", "60"},     {"--speed", "0.5"},       {"--radius", "5.0"},
-      {"--min-parallax", "15"}, {"--min-matches", "50"},  {"--world", SLAM_DEFAULT_WORLD},
+      {"--duration", "60"},     {"--speed", "0.5"},      {"--radius", "5.0"},
+      {"--min-parallax", "15"}, {"--min-matches", "50"}, {"--world", SLAM_DEFAULT_WORLD},
       {"--output", "output/gz_cpp"}};
-  bool start_server = true, headless = false;
-  for (int i = 1; i < argc; ++i) {
-    const std::string key = argv[i];
+  bool start_server = true;
+  bool headless = false;
+  for (std::size_t i = 1U; i < argv_s.size(); ++i) {
+    const std::string& key = argv_s[i];
     if (key == "--no-server") {
       start_server = false;
     } else if (key == "--headless") {
       headless = true;
-    } else if (args.count(key) && i + 1 < argc) {
-      args[key] = argv[++i];
+    } else if ((args.count(key) != 0U) && ((i + 1U) < argv_s.size())) {
+      ++i;
+      args[key] = argv_s[i];
     } else {
       usage("Unknown or incomplete argument: " + key);
     }
@@ -112,31 +150,41 @@ int main(int argc, char** argv) {
   options.min_parallax = std::stod(args["--min-parallax"]);
   options.min_matches = std::stoi(args["--min-matches"]);
 
-  std::signal(SIGINT, [](int) { g_stop = true; });
+  if (std::signal(SIGINT, &on_sigint) == SIG_ERR) {
+    std::cerr << "Could not install SIGINT handler\n";
+    return 1;
+  }
 
   std::unique_ptr<GzServer> server;
-  if (start_server) server = std::make_unique<GzServer>(args["--world"], headless);
+  if (start_server) {
+    server = std::make_unique<GzServer>(args["--world"], headless);
+  }
 
   slam_gz::GzBridge bridge;
   std::unique_ptr<slam::Pipeline> pipeline;
-  std::vector<cv::Vec3d> est, gt;
+  std::vector<cv::Vec3d> est;
+  std::vector<cv::Vec3d> gt;
+  std::cout << std::fixed << std::setprecision(2);
 
   const auto start = Clock::now();
-  auto last_drive = start, last_log = start;
-  while (!g_stop && seconds_since(start) < duration) {
+  auto last_drive = start;
+  auto last_log = start;
+  while ((!g_stop) && (seconds_since(start) < duration)) {
     if (seconds_since(last_drive) > 0.1) {
       bridge.drive(speed, radius);
       last_drive = Clock::now();
     }
-    if (!pipeline) {
-      if (const auto camera = bridge.camera()) {
+    if (pipeline == nullptr) {
+      const std::optional<slam::Camera> camera = bridge.camera();
+      if (camera.has_value()) {
         pipeline = std::make_unique<slam::Pipeline>(*camera, options);
-        std::printf("Camera intrinsics received: fx=%.2f fy=%.2f cx=%.2f cy=%.2f\n", camera->fx,
-                    camera->fy, camera->cx, camera->cy);
+        std::cout << "Camera intrinsics received: fx=" << camera->fx << " fy=" << camera->fy
+                  << " cx=" << camera->cx << " cy=" << camera->cy << '\n';
       }
     }
-    std::optional<slam_gz::Frame> frame = pipeline ? bridge.take_frame() : std::nullopt;
-    if (!frame) {
+    const std::optional<slam_gz::Frame> frame =
+        (pipeline != nullptr) ? bridge.take_frame() : std::nullopt;
+    if (!frame.has_value()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
       continue;
     }
@@ -144,13 +192,11 @@ int main(int argc, char** argv) {
     est.push_back(slam::translation(pipeline->process(frame->gray)));
     gt.push_back(frame->ground_truth);
     if (seconds_since(last_log) > 5.0) {
-      const cv::Vec3d& e = est.back();
-      const cv::Vec3d& g = gt.back();
-      std::printf("t=%5.1fs frames=%zu keyframes=%zu points=%zu est=[%.2f %.2f %.2f] "
-                  "gt=[%.2f %.2f %.2f]\n",
-                  seconds_since(start), pipeline->trajectory().size(),
-                  pipeline->map().keyframes.size(), pipeline->map().points.size(), e[0], e[1],
-                  e[2], g[0], g[1], g[2]);
+      std::cout << "t=" << std::setw(5) << std::setprecision(1) << seconds_since(start)
+                << std::setprecision(2) << "s frames=" << pipeline->trajectory().size()
+                << " keyframes=" << pipeline->map().keyframes.size()
+                << " points=" << pipeline->map().points.size() << " est=" << est.back()
+                << " gt=" << gt.back() << '\n';
       last_log = Clock::now();
     }
   }
@@ -162,29 +208,39 @@ int main(int argc, char** argv) {
   }
 
   const fs::path out = args["--output"];
-  fs::create_directories(out);
+  (void)fs::create_directories(out);
   pipeline->save_trajectory((out / "trajectory.txt").string());
   pipeline->save_map_points((out / "map_points.txt").string());
-  if (std::FILE* f = std::fopen((out / "est_vs_gt.txt").string().c_str(), "w")) {
-    std::fprintf(f, "# est_x est_y est_z gt_x gt_y gt_z\n");
-    for (size_t i = 0; i < est.size(); ++i)
-      std::fprintf(f, "%.6f %.6f %.6f %.6f %.6f %.6f\n", est[i][0], est[i][1], est[i][2],
-                   gt[i][0], gt[i][1], gt[i][2]);
-    std::fclose(f);
-  }
+  write_est_vs_gt(out / "est_vs_gt.txt", est, gt);
 
-  std::printf("\nProcessed %zu frames, %zu keyframes, %zu map points -> %s/\n",
-              pipeline->trajectory().size(), pipeline->map().keyframes.size(),
-              pipeline->map().points.size(), out.string().c_str());
+  std::cout << "\nProcessed " << pipeline->trajectory().size() << " frames, "
+            << pipeline->map().keyframes.size() << " keyframes, " << pipeline->map().points.size()
+            << " map points -> " << out.string() << "/\n";
   double gt_travel = 0.0;
-  for (size_t i = 1; i < gt.size(); ++i) gt_travel += cv::norm(gt[i] - gt[i - 1]);
-  if (pipeline->map().keyframes.size() < 3 || gt_travel < 0.5) {
-    std::printf("Too little motion/keyframes to score the trajectory.\n");
+  for (std::size_t i = 1U; i < gt.size(); ++i) {
+    gt_travel += cv::norm(gt[i] - gt[i - 1U]);
+  }
+  if ((pipeline->map().keyframes.size() < 3U) || (gt_travel < 0.5)) {
+    std::cout << "Too little motion/keyframes to score the trajectory.\n";
     return 0;
   }
   const slam::TrajectoryError ate = slam::absolute_trajectory_error(est, gt);
-  std::printf("Ground-truth distance travelled: %.2f m\n", gt_travel);
-  std::printf("ATE (sim3-aligned): RMSE %.3f m, mean %.3f m, max %.3f m, scale %.3f\n", ate.rmse,
-              ate.mean, ate.max, ate.alignment.s);
+  std::cout << "Ground-truth distance travelled: " << gt_travel << " m\n"
+            << std::setprecision(3) << "ATE (sim3-aligned): RMSE " << ate.rmse << " m, mean "
+            << ate.mean << " m, max " << ate.max << " m, scale " << ate.alignment.s << '\n';
   return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  // No exception may escape main: report it and fail instead.
+  try {
+    return run(argc, argv);
+  } catch (const std::exception& e) {
+    std::cerr << "Error: " << e.what() << '\n';
+  } catch (...) {
+    std::cerr << "Error: unknown exception\n";
+  }
+  return 1;
 }

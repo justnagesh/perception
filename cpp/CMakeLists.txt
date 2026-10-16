@@ -9,6 +9,8 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(SLAM_BUILD_TESTS "Build the core unit tests" ON)
+# MISRA-aligned compiler warnings as errors for the core and wrapper (used in CI).
+option(SLAM_STRICT_WARNINGS "Strict warnings as errors for slam_core and the Gazebo wrapper" OFF)
 # AUTO builds the Gazebo wrapper when Gazebo Harmonic is found, ON requires it.
 set(SLAM_BUILD_GAZEBO AUTO CACHE STRING "Build the Gazebo wrapper (ON/OFF/AUTO)")
 
@@ -24,10 +26,20 @@ add_library(slam_core
 )
 target_include_directories(slam_core PUBLIC core/include)
 target_link_libraries(slam_core PUBLIC ${OpenCV_LIBS})
-target_compile_options(slam_core PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
+set(SLAM_WARNINGS -Wall -Wextra)
+if(SLAM_STRICT_WARNINGS)
+  list(APPEND SLAM_WARNINGS -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Wold-style-cast
+       -Wcast-qual -Wuseless-cast -Wnull-dereference -Wdouble-promotion -Wimplicit-fallthrough
+       -Werror)
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    list(REMOVE_ITEM SLAM_WARNINGS -Wuseless-cast)  # GCC only
+  endif()
+endif()
+target_compile_options(slam_core PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:${SLAM_WARNINGS}>)
 
 add_executable(slam_frames core/app/slam_frames.cpp)
 target_link_libraries(slam_frames PRIVATE slam_core)
+target_compile_options(slam_frames PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:${SLAM_WARNINGS}>)
 
 # --- gazebo: wrapper that feeds Gazebo sensor streams into the core ------------
 if(NOT SLAM_BUILD_GAZEBO STREQUAL "OFF")
@@ -40,6 +52,7 @@ if(NOT SLAM_BUILD_GAZEBO STREQUAL "OFF")
     add_executable(gz_slam gazebo/gz_slam.cpp gazebo/gz_bridge.cpp)
     target_link_libraries(gz_slam PRIVATE
       slam_core gz-transport13::gz-transport13 gz-msgs10::gz-msgs10)
+    target_compile_options(gz_slam PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:${SLAM_WARNINGS}>)
     target_compile_definitions(gz_slam PRIVATE
       SLAM_DEFAULT_WORLD="${CMAKE_CURRENT_SOURCE_DIR}/../sim/worlds/slam_world.sdf")
     message(STATUS "Gazebo wrapper: enabled")

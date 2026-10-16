@@ -72,6 +72,64 @@ jobs:
           name: cpp-report
           path: reports/
 
+  cpp-misra:
+    # MISRA-aligned static analysis of the C++ core and Gazebo wrapper: strict
+    # GCC warnings, clang-tidy (cpp/.clang-tidy) and cppcheck. Any finding fails
+    # the job. Open-source tools cover a MISRA-aligned subset of the rules; this
+    # is not a certified MISRA C++ compliance check.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install analyzers, OpenCV and Gazebo headers
+        run: |
+          sudo curl -fsSL https://packages.osrfoundation.org/gazebo.gpg \
+            -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
+            | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
+          sudo apt-get update
+          sudo apt-get install -y clang-tidy-18 cppcheck libopencv-dev \
+            libgz-transport13-dev libgz-msgs10-dev
+          clang-tidy-18 --version | head -2
+          cppcheck --version
+      - name: Configure
+        id: configure
+        run: cmake -S cpp -B cpp/build -DSLAM_STRICT_WARNINGS=ON -DSLAM_BUILD_GAZEBO=ON -DSLAM_BUILD_TESTS=OFF
+      - name: Strict compiler warnings
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          cmake --build cpp/build -j"$(nproc)" -- -k 2>&1 | tee reports/compiler.log
+      - name: clang-tidy
+        if: always() && steps.configure.outcome == 'success'
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          run-clang-tidy-18 -clang-tidy-binary clang-tidy-18 -p cpp/build -quiet \
+            "cpp/(core|gazebo)/" 2>&1 | tee reports/clang-tidy.log
+      - name: cppcheck
+        if: always() && steps.configure.outcome == 'success'
+        # useStlAlgorithm is a style preference (raw loop vs std::transform), not a MISRA rule.
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          cppcheck --enable=warning,style,performance,portability --std=c++17 --language=c++ \
+            -I cpp/core/include -I cpp/gazebo \
+            --suppress=missingIncludeSystem --suppress=useStlAlgorithm --inline-suppr \
+            --template='{file}:{line}:{column}: {severity}: {message} [{id}]' \
+            --error-exitcode=1 --quiet cpp/core cpp/gazebo 2>&1 | tee reports/cppcheck.log
+      - name: Report
+        if: always()
+        run: |
+          python3 .github/scripts/misra_summary.py \
+            "Compiler=reports/compiler.log" "clang-tidy=reports/clang-tidy.log" "cppcheck=reports/cppcheck.log" \
+            >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpp-misra-report
+          path: reports/
+
   cpp-quality:
     # MISRA C++:2023-aligned static analysis of the C++ core and Gazebo wrapper
     # with open-source tools: strict compiler warnings, cppcheck and clang-tidy
@@ -115,11 +173,8 @@ jobs:
       - name: clang-tidy
         if: always()
         run: |
-          cfg=cpp/.clang-tidy
-          [ -f "$cfg" ] || cfg=.github/misra/clang-tidy.yaml
-          echo "Using $cfg"
           python3 -c "import json; [print(e['file']) for e in json.load(open('cpp/build/analysis/compile_commands.json'))]" \
-            | xargs -P"$(nproc)" -n1 clang-tidy -p cpp/build/analysis --config-file="$cfg" --extra-arg=-Wno-everything --quiet \
+            | xargs -P"$(nproc)" -n1 clang-tidy -p cpp/build/analysis --config-file=cpp/.clang-tidy --extra-arg=-Wno-everything --quiet \
             > reports/clang-tidy.log 2>&1 || true
       - name: Report
         if: always()
