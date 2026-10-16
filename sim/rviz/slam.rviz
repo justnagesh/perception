@@ -1,5 +1,5 @@
 # RViz 2 layout for the Gazebo SLAM sim: camera feed, SLAM pose, path and map
-# points, shown in the Gazebo world frame (world -> slam_map is a static TF set
+# points and a TurtleBot3 at the rig's true pose, shown in the Gazebo world frame (world -> slam_map is a static TF set
 # in sim/launch/sim.launch.py). SLAM is up to scale, so only the origin and
 # orientation of the path line up with the world.
 Panels:
@@ -24,6 +24,22 @@ Visualization Manager:
       Show Arrows: false
       Show Axes: true
       Show Names: true
+      # Skip the TurtleBot3's own links; base_footprint marks where it is.
+      Filter (whitelist): ^(world|slam_map|base_footprint)$
+      Value: true
+    - Class: rviz_default_plugins/RobotModel
+      Name: TurtleBot3
+      Enabled: true
+      Alpha: 1
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Visual Enabled: true
+      Collision Enabled: false
       Value: true
     - Class: rviz_default_plugins/Path
       Name: SLAM path

@@ -227,11 +227,19 @@ jobs:
           set -o pipefail
           docker exec sim bash -c "source /opt/ros/jazzy/setup.bash && python3 sim/smoke_test.py --duration 90" \
             | tee reports/sim-smoke.md
-      - name: RViz screenshot
+      - name: RViz screenshots
         if: always()
+        # rviz.png: the launch's SLAM overview. rviz-turtlebot3.png: a second
+        # RViz on its own display with the view that follows the TurtleBot3.
         run: |
           docker exec sim import -window root -display :99 /tmp/rviz.png
           docker cp sim:/tmp/rviz.png reports/rviz.png
+          docker exec -d sim bash -c "Xvfb :98 -screen 0 1600x900x24 -ac & sleep 2; \
+            source /opt/ros/jazzy/setup.bash && DISPLAY=:98 LIBGL_ALWAYS_SOFTWARE=1 \
+            rviz2 -d sim/rviz/turtlebot3.rviz --ros-args -p use_sim_time:=true"
+          sleep 20
+          docker exec sim import -window root -display :98 /tmp/rviz-turtlebot3.png
+          docker cp sim:/tmp/rviz-turtlebot3.png reports/rviz-turtlebot3.png
       - name: Report
         if: always()
         run: |
