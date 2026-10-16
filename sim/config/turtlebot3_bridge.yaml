@@ -1,0 +1,38 @@
+# ros_gz_bridge topic mappings for the TurtleBot3 Burger (gz topics are
+# namespaced by sim/turtlebot3.py).
+- ros_topic_name: /tb3/cmd_vel
+  gz_topic_name: /tb3/cmd_vel
+  ros_type_name: geometry_msgs/msg/Twist
+  gz_type_name: gz.msgs.Twist
+  direction: ROS_TO_GZ
+
+- ros_topic_name: /tb3/odom
+  gz_topic_name: /tb3/odom
+  ros_type_name: nav_msgs/msg/Odometry
+  gz_type_name: gz.msgs.Odometry
+  direction: GZ_TO_ROS
+
+# DiffDrive's odom -> base_footprint transform.
+- ros_topic_name: /tf
+  gz_topic_name: /tb3/tf
+  ros_type_name: tf2_msgs/msg/TFMessage
+  gz_type_name: gz.msgs.Pose_V
+  direction: GZ_TO_ROS
+
+- ros_topic_name: /tb3/joint_states
+  gz_topic_name: /tb3/joint_states
+  ros_type_name: sensor_msgs/msg/JointState
+  gz_type_name: gz.msgs.Model
+  direction: GZ_TO_ROS
+
+- ros_topic_name: /tb3/imu
+  gz_topic_name: /tb3/imu
+  ros_type_name: sensor_msgs/msg/Imu
+  gz_type_name: gz.msgs.IMU
+  direction: GZ_TO_ROS
+
+- ros_topic_name: /tb3/scan
+  gz_topic_name: /tb3/scan
+  ros_type_name: sensor_msgs/msg/LaserScan
+  gz_type_name: gz.msgs.LaserScan
+  direction: GZ_TO_ROS
