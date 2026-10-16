@@ -146,6 +146,9 @@ int run(int argc, char** argv) {
   const double duration = std::stod(args["--duration"]);
   const double speed = std::stod(args["--speed"]);
   const double radius = std::stod(args["--radius"]);
+  if (!(radius > 0.0)) {  // also rejects NaN
+    usage("--radius must be a positive number of metres");
+  }
   slam::PipelineOptions options;
   options.min_parallax = std::stod(args["--min-parallax"]);
   options.min_matches = std::stoi(args["--min-matches"]);

@@ -47,6 +47,7 @@ class GzBridge {
   std::optional<Frame> take_frame();
 
   // Drive the rig around a circle of the given radius; speed 0 stops it.
+  // A radius of (almost) zero drives straight rather than dividing by it.
   void drive(double speed, double radius);
 
  private:

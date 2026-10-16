@@ -2,6 +2,7 @@
 
 #include "slam/image.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -10,6 +11,10 @@
 namespace slam_gz {
 
 namespace {
+
+// Turn radius (m) below which the rig drives straight instead of turning.
+// Guards the yaw-rate division without a floating-point equality test.
+constexpr double kMinTurnRadius = 1e-6;
 
 slam::PixelFormat pixel_format(gz::msgs::PixelFormatType type) {
   switch (type) {
@@ -88,7 +93,7 @@ std::optional<Frame> GzBridge::take_frame() {
 void GzBridge::drive(double speed, double radius) {
   gz::msgs::Twist msg;
   msg.mutable_linear()->set_x(speed);
-  msg.mutable_angular()->set_z((speed != 0.0) ? (speed / radius) : 0.0);
+  msg.mutable_angular()->set_z((std::fabs(radius) > kMinTurnRadius) ? (speed / radius) : 0.0);
   if (!cmd_pub_.Publish(msg)) {
     throw std::runtime_error("Failed to publish rig velocity command");
   }
