@@ -87,7 +87,31 @@ source /opt/ros/jazzy/setup.bash
 ros2 launch sim/launch/sim.launch.py               # with Gazebo GUI
 ros2 launch sim/launch/sim.launch.py headless:=true
 ros2 launch sim/launch/sim.launch.py drive:=false  # drive the rig yourself on /cmd_vel
+ros2 launch sim/launch/sim.launch.py rviz:=false   # no RViz
 ```
+
+### RViz
+
+RViz opens with `sim/rviz/slam.rviz` unless the sim is headless (force it with
+`rviz:=true`). It shows, in the Gazebo `world` frame:
+
+- **Camera** — the live `/camera/image_raw` feed SLAM is tracking on
+- **SLAM path** (green) — `/slam/path`, the keyframe trajectory
+- **SLAM pose** — `/slam/pose`, the current camera pose as axes
+- **Map points** — `/slam/map_points`, triangulated landmarks coloured by height
+- **TF** — `world` and `slam_map` (the camera's optical frame at the start pose)
+
+![RViz: camera feed, SLAM path and map points in the Gazebo sim](docs/images/rviz.png)
+
+The path is up to scale, so its origin and heading match the rig's circle in
+the world but not its size. To open RViz against an already running sim:
+
+```bash
+rviz2 -d sim/rviz/slam.rviz --ros-args -p use_sim_time:=true
+```
+
+CI captures this screenshot on every run: the `sim-smoke` job runs RViz on a
+virtual display (Xvfb) and uploads `rviz.png` in the `sim-smoke-report` artifact.
 
 On macOS, use the Docker image (headless):
 
@@ -180,12 +204,15 @@ slam/
 sim/
   worlds/       Gazebo world (generated) and its generator script
   config/       ros_gz_bridge topic mappings
-  launch/       sim.launch.py: Gazebo + bridge + driver + SLAM node
+  launch/       sim.launch.py: Gazebo + bridge + driver + SLAM node + RViz
+  rviz/         slam.rviz: RViz layout for the camera, pose, path and map points
   drive.py      drives the camera rig in a circle via /cmd_vel
   smoke_test.py checks the running sim streams and SLAM tracks (used by CI)
 tests/
   test_slam.py  synthetic-data tests for geometry and the pipeline
   test_ros_convert.py  tests for ROS message conversions
+docs/
+  images/       README screenshots
 cpp/
   core/         slam_core library (include/slam, src) and the slam_frames app
   gazebo/       gz_slam: Gazebo wrapper (gz_bridge: gz-transport <-> core)

@@ -5,16 +5,14 @@
 Panels:
   - Class: rviz_common/Displays
     Name: Displays
-  - Class: rviz_common/Views
-    Name: Views
 Visualization Manager:
   Class: ""
   Displays:
     - Class: rviz_default_plugins/Grid
       Name: Grid
       Enabled: true
-      Cell Size: 1
-      Plane Cell Count: 30
+      Cell Size: 5
+      Plane Cell Count: 40
       Color: 160; 160; 164
       Alpha: 0.5
       Reference Frame: <Fixed Frame>
@@ -22,7 +20,7 @@ Visualization Manager:
     - Class: rviz_default_plugins/TF
       Name: TF
       Enabled: true
-      Marker Scale: 1
+      Marker Scale: 4
       Show Arrows: false
       Show Axes: true
       Show Names: true
@@ -32,7 +30,7 @@ Visualization Manager:
       Enabled: true
       Color: 25; 255; 0
       Line Style: Billboards
-      Line Width: 0.05
+      Line Width: 0.4
       Alpha: 1
       Topic:
         Value: /slam/path
@@ -45,8 +43,8 @@ Visualization Manager:
       Name: SLAM pose
       Enabled: true
       Shape: Axes
-      Axes Length: 0.6
-      Axes Radius: 0.06
+      Axes Length: 3
+      Axes Radius: 0.3
       Topic:
         Value: /slam/pose
         Depth: 5
@@ -58,7 +56,7 @@ Visualization Manager:
       Name: Map points
       Enabled: true
       Style: Points
-      Size (Pixels): 3
+      Size (Pixels): 5
       Color Transformer: AxisColor
       Axis: Z
       Use Fixed Frame: true
@@ -104,8 +102,8 @@ Visualization Manager:
         X: 0
         Y: 0
         Z: 0
-      Distance: 25
-      Pitch: 0.9
+      Distance: 110
+      Pitch: 1.1
       Yaw: -1.2
       Near Clip Distance: 0.01
       Value: Orbit (rviz)
