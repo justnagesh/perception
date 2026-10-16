@@ -21,7 +21,13 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Run tests
-        run: pytest -v --junitxml=reports/pytest-${{ matrix.python }}.xml
+        # Runtime checks: dev mode (-X dev) enables extra runtime debug checks
+        # (ResourceWarning, debug memory allocator hooks, faulthandler), -W error
+        # fails on any warning, tests/conftest.py makes NumPy float errors raise,
+        # and faulthandler dumps every thread's stack if a test hangs.
+        run: |
+          python -X dev -W error -m pytest -v -o faulthandler_timeout=300 \
+            --junitxml=reports/pytest-${{ matrix.python }}.xml
       - name: Test summary
         if: always()
         run: python .github/scripts/junit_summary.py "Python ${{ matrix.python }}" reports/pytest-${{ matrix.python }}.xml >> "$GITHUB_STEP_SUMMARY"
@@ -70,6 +76,59 @@ jobs:
         if: always()
         with:
           name: cpp-report
+          path: reports/
+
+  cpp-sanitizers:
+    # Runtime checks for the C++ code: the unit tests and the Gazebo end-to-end
+    # run built with AddressSanitizer (out-of-bounds, use-after-free, leaks),
+    # UndefinedBehaviorSanitizer (overflow, bad shifts/casts, null deref) and
+    # libstdc++ assertions. The first report aborts the run and fails the job.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      ASAN_OPTIONS: halt_on_error=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1:detect_leaks=1
+      LSAN_OPTIONS: suppressions=${{ github.workspace }}/cpp/lsan.supp:print_suppressions=0
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenCV and Gazebo Harmonic
+        run: |
+          sudo curl -fsSL https://packages.osrfoundation.org/gazebo.gpg \
+            -o /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" \
+            | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
+          sudo apt-get update
+          sudo apt-get install -y libopencv-dev gz-harmonic libegl-mesa0 libgl1-mesa-dri
+      - name: Build with ASan + UBSan
+        run: |
+          cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DSLAM_SANITIZE=address,undefined -DSLAM_BUILD_GAZEBO=ON
+          cmake --build cpp/build -j"$(nproc)"
+      - name: Unit tests
+        run: |
+          mkdir -p reports
+          set -o pipefail
+          cpp/build/slam_tests --gtest_output=xml:reports/cpp-tests-asan.xml 2>&1 | tee reports/slam_tests.log
+      - name: Test summary
+        if: always()
+        run: python3 .github/scripts/junit_summary.py "C++ core (ASan + UBSan)" reports/cpp-tests-asan.xml >> "$GITHUB_STEP_SUMMARY"
+      - name: Gazebo end-to-end
+        run: |
+          set -o pipefail
+          cpp/build/gz_slam --headless --duration 120 --output reports/gz_cpp 2>&1 | tee reports/gz_cpp.log
+          grep -q "^ATE" reports/gz_cpp.log
+      - name: Sanitizer report
+        if: always()
+        run: |
+          if grep -hE "ERROR: (Address|Leak)Sanitizer|runtime error:" reports/*.log > reports/sanitizer.log 2>/dev/null; then
+            printf '### ❌ C++ sanitizers\n\n```\n%s\n```\n' "$(head -n 40 reports/sanitizer.log)" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${{ job.status }}" = "success" ]; then
+            echo "### ✅ C++ sanitizers: no ASan / UBSan / LSan reports" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpp-sanitizers-report
           path: reports/
 
   cpp-misra:

@@ -13,6 +13,17 @@ option(SLAM_BUILD_TESTS "Build the core unit tests" ON)
 option(SLAM_STRICT_WARNINGS "Strict warnings as errors for slam_core and the Gazebo wrapper" OFF)
 # AUTO builds the Gazebo wrapper when Gazebo Harmonic is found, ON requires it.
 set(SLAM_BUILD_GAZEBO AUTO CACHE STRING "Build the Gazebo wrapper (ON/OFF/AUTO)")
+# Runtime checks (used in CI), e.g. -DSLAM_SANITIZE=address,undefined. Also turns
+# on libstdc++ assertions (bounds-checked operator[], front(), back(), ...).
+set(SLAM_SANITIZE "" CACHE STRING "Comma-separated -fsanitize= list for all targets, empty for none")
+
+if(SLAM_SANITIZE)
+  add_compile_options(-fsanitize=${SLAM_SANITIZE} -fno-sanitize-recover=all
+                      -fno-omit-frame-pointer -g)
+  add_link_options(-fsanitize=${SLAM_SANITIZE})
+  add_compile_definitions(_GLIBCXX_ASSERTIONS)
+  message(STATUS "Sanitizers: ${SLAM_SANITIZE}")
+endif()
 
 find_package(OpenCV REQUIRED)
 

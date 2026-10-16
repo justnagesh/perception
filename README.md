@@ -189,6 +189,30 @@ cppcheck --enable=warning,style,performance,portability --std=c++17 --language=c
 A justified deviation is marked where it occurs, e.g.
 `// cppcheck-suppress <id> ; <reason>` or `// NOLINT(<check>): <reason>`.
 
+### Runtime checks
+
+CI also checks both implementations while they run; any report fails the build.
+
+- C++ (`cpp-sanitizers` job): the unit tests and the Gazebo end-to-end run are
+  built with AddressSanitizer + LeakSanitizer (out-of-bounds, use-after-free,
+  leaks), UndefinedBehaviorSanitizer (signed overflow, bad casts and shifts,
+  null dereference) and libstdc++ assertions (bounds-checked containers).
+  Leaks inside uninstrumented third-party libraries are suppressed in
+  `cpp/lsan.supp`.
+- Python (`pytest` job): tests run in dev mode with warnings as errors, NumPy
+  divide-by-zero / overflow / NaN results raise (`tests/conftest.py`), and a
+  hung test dumps every thread's stack.
+
+To run them locally:
+
+```bash
+cmake -S cpp -B cpp/build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSLAM_SANITIZE=address,undefined
+cmake --build cpp/build-asan -j
+LSAN_OPTIONS=suppressions=$PWD/cpp/lsan.supp cpp/build-asan/slam_tests
+
+python -X dev -W error -m pytest -o faulthandler_timeout=300
+```
+
 ## Project structure
 
 ```
