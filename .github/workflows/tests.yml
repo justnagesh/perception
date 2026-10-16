@@ -143,14 +143,21 @@ jobs:
         run: |
           docker run --rm perception-sim bash -c \
             "source /opt/ros/jazzy/setup.bash && python3 -m pytest -q && python3 -c 'import slam.ros_node'"
-      - name: Launch sim headless
-        run: docker run -d --name sim perception-sim
+      - name: Launch sim headless (RViz on a virtual display)
+        run: |
+          docker run -d --name sim -e DISPLAY=:99 -e LIBGL_ALWAYS_SOFTWARE=1 perception-sim bash -c \
+            "Xvfb :99 -screen 0 1600x900x24 -ac & source /opt/ros/jazzy/setup.bash && ros2 launch sim/launch/sim.launch.py headless:=true rviz:=true"
       - name: Smoke test
         run: |
           mkdir -p reports
           set -o pipefail
           docker exec sim bash -c "source /opt/ros/jazzy/setup.bash && python3 sim/smoke_test.py --duration 90" \
             | tee reports/sim-smoke.md
+      - name: RViz screenshot
+        if: always()
+        run: |
+          docker exec sim import -window root -display :99 /tmp/rviz.png
+          docker cp sim:/tmp/rviz.png reports/rviz.png
       - name: Report
         if: always()
         run: |
